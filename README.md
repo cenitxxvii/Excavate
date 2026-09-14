@@ -33,7 +33,9 @@ What it does:
 What it does not do:
 
 - **Tutorial rooms.** MazeMap has no tutorial-room type and no room titles use
-  the word. They can't be identified from MazeMap alone; see CLAUDE.md.
+  the word. They can't be identified from MazeMap alone; see CLAUDE.md. An attempt
+  in this version has been made to include all tutorial rooms, however, this is
+  rudimentary and does not include all "tutorial rooms".
 - Room availability or booking.
 - Campuses other than Parkville.
 
