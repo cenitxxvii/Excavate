@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>UniMelb Room Finder</title>
+
+<link rel="stylesheet" href="https://api.mazemap.com/js/v2.2.5/mazemap.min.css" />
+<script src="https://api.mazemap.com/js/v2.2.5/mazemap.min.js"></script>
+
+<style>
+  :root {
+    --ink: #1c2433;
+    --muted: #5b6677;
+    --line: #e2e6ee;
+    --bg: #f6f7fb;
+    --panel: #ffffff;
+    --accent: #2b50d6;
+    --ok: #1f7a4d;
+    --bad: #b23b3b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  @media (max-width: 720px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 50vh 1fr; }
+  }
+
+  aside {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); flex: none; }
+  h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: -0.01em; display: flex; align-items: baseline; gap: 8px; }
+  h1 small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  h1 button {
+    margin-left: auto; font: inherit; font-size: 11px; color: var(--muted);
+    background: none; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; cursor: pointer;
+  }
+  h1 button:hover { color: var(--accent); border-color: var(--accent); }
+
+  .status-bar { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok  { background: var(--ok); }
+  .dot.bad { background: var(--bad); }
+  .dot.pulse { background: var(--accent); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  .legend { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  .legend span { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+  .legend .pip { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+
+  #filter {
+    display: block; width: 100%; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 6px;
+    font: inherit; font-size: 13px; background: var(--bg);
+    margin-top: 10px; outline: none;
+  }
+  #filter:focus { border-color: var(--accent); }
+
+  .room-list { overflow-y: auto; flex: 1; padding: 8px 0; }
+
+  details.bldg { border-bottom: 1px solid var(--line); }
+  details.bldg summary {
+    list-style: none; padding: 9px 18px; cursor: pointer;
+    font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px; user-select: none;
+  }
+  details.bldg summary::-webkit-details-marker { display: none; }
+  details.bldg summary::before {
+    content: "▶"; font-size: 9px; color: var(--muted); transition: transform 0.15s; flex: none;
+  }
+  details.bldg[open] summary::before { transform: rotate(90deg); }
+  details.bldg summary:hover { background: var(--bg); }
+  .bldg-num {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px;
+    font-size: 11px; font-weight: 600; color: var(--muted); flex: none;
+  }
+  details.bldg summary small { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 11px; }
+
+  details.bldg ul { list-style: none; margin: 0; padding: 0 0 6px; }
+  details.bldg li {
+    padding: 6px 18px 6px 32px; cursor: pointer; font-size: 12.5px;
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: start;
+  }
+  details.bldg li:hover { background: var(--bg); }
+  details.bldg li.active { background: #eef2ff; }
+  details.bldg li .room-name { font-weight: 500; grid-column: 1; }
+  details.bldg li .room-floor { font-size: 11px; color: var(--muted); grid-column: 1; }
+  details.bldg li .badge {
+    grid-column: 2; grid-row: 1 / 3; align-self: center;
+    font-size: 10px; padding: 2px 6px; border-radius: 10px; white-space: nowrap; font-weight: 600;
+    color: #fff;
+  }
+  details.bldg .extra-note {
+    padding: 4px 18px 6px 32px; font-size: 11px; color: var(--muted);
+  }
+
+  main { position: relative; }
+  #map { width: 100%; height: 100%; }
+  #map-note {
+    position: absolute; inset: auto 12px 12px 12px; padding: 8px 12px;
+    background: #fff3f3; color: var(--bad); border: 1px solid #f1c9c9; border-radius: 6px;
+    font-size: 12px; display: none;
+  }
+
+  .empty { padding: 20px 18px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<aside>
+  <div class="sidebar-head">
+    <h1>
+      <span>UniMelb Room Finder<small>Parkville learning spaces</small></span>
+      <button id="refresh" title="Clear the cached room data and reload">refresh data</button>
+    </h1>
+    <div class="status-bar">
+      <span class="dot pulse" id="dot"></span>
+      <span id="status-text">Starting…</span>
+    </div>
+    <div class="legend" id="legend"></div>
+    <input type="search" id="filter" placeholder="Filter buildings or rooms…" />
+  </div>
+  <div class="room-list" id="room-list"></div>
+</aside>
+
+<main>
+  <div id="map"></div>
+  <div id="map-note"></div>
+</main>
+
+<script>
+/* =========================================================================
+   Config
+   ========================================================================= */
+const API        = "https://api.mazemap.com";
+const CAMPUS_ID  = 200;                         // Parkville — re-verified at startup
+const CAMPUS_TAG = "unimelb";
+const CENTER     = { lng: 144.962, lat: -37.799 };
+
+// Room types we want. IDs are resolved by name at startup from the campus
+// type list; `fallbackId` is used when the name is missing from that list
+// (54076 is — see CLAUDE.md).
+const WANTED_TYPES = [
+  { key: "lecture", name: "Lecture Theatre",              fallbackId: 4284,  color: "#e67e22" },
+  { key: "flex",    name: "Flexible Learning Space",      fallbackId: 4671,  color: "#2b50d6" },
+  { key: "collab",  name: "Collaborative Learning Space", fallbackId: 54076, color: "#1f7a4d" },
+];
+// Untyped rooms whose name says "teaching space" (e.g. "Russell Love Theatre").
+// Loaded per building, on demand, when you expand that building. Only titles
+// matching TEACHING_WORDS are kept, so cleaners' rooms and kitchenettes stay out.
+const OTHER_TYPE = { key: "other", name: "Other named room", color: "#8a94a6" };
+const TEACHING_WORDS = /(seminar|lectur|lectorial|theat|learning|tutorial|\btute\b|classroom|teaching|auditorium|studio|collab|study)/i;
+
+const CACHE_PREFIX = "roomfinder:v2:";
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;   // a week — the data rarely changes
+
+/* =========================================================================
+   Cache (localStorage, best effort)
+   ========================================================================= */
+function cacheGet(key) {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    const { t, data } = JSON.parse(raw);
+    if (Date.now() - t > CACHE_TTL_MS) return null;
+    return data;
+  } catch { return null; }
+}
+function cacheSet(key, data) {
+  try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), data })); }
+  catch { /* quota or private mode — fine, we just refetch next time */ }
+}
+function cacheClear() {
+  try {
+    Object.keys(localStorage)
+      .filter(k => k.startsWith(CACHE_PREFIX))
+      .forEach(k => localStorage.removeItem(k));
+  } catch {}
+}
+async function cached(key, loader) {
+  const hit = cacheGet(key);
+  if (hit) return hit;
+  const data = await loader();
+  cacheSet(key, data);
+  return data;
+}
+
+/* =========================================================================
+   MazeMap data access (raw HTTP; no auth needed as of Sept 2026)
+   ========================================================================= */
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} from ${url.replace(API, "")}`);
+  return res.json();
+}
+
+async function verifyCampus() {
+  const c = await getJSON(`${API}/api/campus/${CAMPUS_ID}/`);
+  if (!/parkville/i.test(c.name || "")) {
+    throw new Error(`campus ${CAMPUS_ID} is "${c.name}", not Parkville — update CAMPUS_ID`);
+  }
+  return c;
+}
+
+// Resolve type IDs by name so a MazeMap renumbering doesn't silently break us.
+async function resolveTypes() {
+  let list = [];
+  try { list = await getJSON(`${API}/api/campus/${CAMPUS_ID}/poitypes/`); }
+  catch (e) { console.warn("poitypes fetch failed, using fallback IDs", e); }
+  const byName = new Map(list.map(t => [String(t.title).trim().toLowerCase(), t.id]));
+  return WANTED_TYPES.map(t => ({ ...t, id: byName.get(t.name.toLowerCase()) ?? t.fallbackId }));
+}
+
+// All POIs of one type on the campus. Follows `fromid` pagination if the
+// server ever returns a full page (limit is 2000 today, so one page).
+async function fetchPoisOfType(typeId) {
+  const out = [];
+  let fromId = 0;
+  for (let page = 0; page < 10; page++) {
+    const d = await getJSON(`${API}/api/campus/${CAMPUS_ID}/pois/?typeid=${typeId}&srid=4326&fromid=${fromId}`);
+    out.push(...(d.pois || []));
+    if (!d.limit || (d.pois || []).length < d.limit) break;
+    fromId = Math.max(...d.pois.map(p => p.poiId)) + 1;
+  }
+  return out;
+}
+
+// Every POI in one building (one request, 250–600 KB). Used on demand.
+async function fetchPoisOfBuilding(buildingId) {
+  const d = await getJSON(`${API}/api/campus/${CAMPUS_ID}/pois/?buildingid=${buildingId}&srid=4326`);
+  return d.pois || [];
+}
+
+/* =========================================================================
+   Normalisation helpers
+   ========================================================================= */
+function parseIdentifier(identifier) {
+  if (!identifier || !identifier.includes(";")) return null;
+  const [, building, floor, room] = String(identifier).split(";");
+  return { building, floor, room };
+}
+
+function parseBuildingName(raw) {
+  if (!raw) return { name: "Unknown building", number: null };
+  const m = raw.match(/^(.*?)\s*\(BUILDING\s+(\S+?)\)/i);
+  const pretty = s => s.trim().toLowerCase().replace(/\b(\w)/g, c => c.toUpperCase()).replace(/\bOf\b/g, "of");
+  if (m) return { name: pretty(m[1]), number: m[2] };
+  return { name: pretty(raw), number: null };
+}
+
+// Marker position: Point as-is; Polygon → average of the outer ring vertices.
+function centroid(geometry) {
+  if (!geometry) return null;
+  if (geometry.type === "Point") return geometry.coordinates;
+  let ring = null;
+  if (geometry.type === "Polygon")      ring = geometry.coordinates[0];
+  if (geometry.type === "MultiPolygon") ring = geometry.coordinates[0]?.[0];
+  if (!ring || !ring.length) return null;
+  const pts = ring.length > 1 && ring[0][0] === ring[ring.length-1][0] && ring[0][1] === ring[ring.length-1][1]
+    ? ring.slice(0, -1) : ring;
+  const [sx, sy] = pts.reduce(([ax, ay], [x, y]) => [ax + x, ay + y], [0, 0]);
+  return [sx / pts.length, sy / pts.length];
+}
+
+function isTeachingName(title) {
+  return TEACHING_WORDS.test(String(title || ""));
+}
+
+// Floor area in m² from lat/lng polygon rings (shoelace on a local flat projection).
+function areaM2(geometry) {
+  if (!geometry) return 0;
+  const rings = geometry.type === "Polygon" ? [geometry.coordinates[0]]
+              : geometry.type === "MultiPolygon" ? geometry.coordinates.map(p => p[0]) : [];
+  let total = 0;
+  for (const ring of rings) {
+    if (!ring || ring.length < 3) continue;
+    const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+    const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+    let a = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length];
+      a += (x1 * kx) * (y2 * ky) - (x2 * kx) * (y1 * ky);
+    }
+    total += Math.abs(a) / 2;
+  }
+  return total;
+}
+function median(nums) {
+  const a = [...nums].sort((x, y) => x - y);
+  return a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : 0;
+}
+
+// A title that is just a room code ("C305", "416.FL01", "G50") is not descriptive.
+function isCodeOnly(title, roomCode) {
+  const t = String(title).trim();
+  if (!t) return true;
+  if (roomCode && t.toUpperCase() === String(roomCode).toUpperCase()) return true;
+  return /^[A-Z]{0,4}\d[\w.\-\/]*$/i.test(t);
+}
+
+function normalizeRoom(poi, type) {
+  const id   = parseIdentifier(poi.identifier);
+  const bld  = parseBuildingName(poi.buildingName);
+  const room = id?.room || null;
+  const title = (poi.title && poi.title.trim()) || poi.infos?.[0]?.name || room || `POI ${poi.poiId}`;
+  return {
+    poiId:      poi.poiId,
+    identifier: poi.identifier || null,
+    title,
+    room,
+    buildingId: poi.buildingId ?? null,
+    buildingNumber: id?.building || bld.number || "?",
+    buildingName:   bld.name,
+    floor:  poi.floorName || (id ? id.floor : "") || "",
+    z:      typeof poi.z === "number" ? poi.z : 0,
+    lngLat: centroid(poi.geometry),
+    areaM2: areaM2(poi.geometry),
+    type:   type.key,
+    label:  type.name,
+    color:  type.color,
+  };
+}
+
+function groupByBuilding(rooms) {
+  const map = new Map();
+  for (const r of rooms) {
+    const k = r.buildingNumber;
+    if (!map.has(k)) map.set(k, { number: k, name: r.buildingName, buildingId: r.buildingId, rooms: [] });
+    map.get(k).rooms.push(r);
+  }
+  return [...map.values()].sort((a, b) =>
+    String(a.number).localeCompare(String(b.number), undefined, { numeric: true })
+  );
+}
+
+/* =========================================================================
+   Loading
+   ========================================================================= */
+let TYPES = [];           // resolved WANTED_TYPES with ids
+let allRooms = [];        // typed learning spaces (loaded at startup)
+const extrasByBuilding = new Map();   // buildingId → other named rooms (loaded on demand)
+
+async function loadLearningSpaces(onProgress) {
+  await cached("campus", verifyCampus);
+  TYPES = await cached("types", resolveTypes);
+  const seen = new Set();
+  const rooms = [];
+  for (const type of TYPES) {
+    onProgress?.(`Loading ${type.name.toLowerCase()}s…`);
+    const pois = await cached(`type:${type.id}`, () => fetchPoisOfType(type.id));
+    for (const poi of pois) {
+      if (poi.deleted || seen.has(poi.poiId)) continue;
+      seen.add(poi.poiId);
+      rooms.push(normalizeRoom(poi, type));
+    }
+  }
+  return dropMistaggedLectureTheatres(rooms);
+}
+
+// MazeMap tags a few cupboards and plant rooms as "Lecture Theatre". Anything
+// no bigger than the median flexible/collaborative learning space (~51 m² in
+// Sept 2026) cannot be a lecture theatre, so it is dropped. Genuine small
+// theatres (Chisholm, Cuming) sit well above the median, so nothing real is lost.
+function dropMistaggedLectureTheatres(rooms) {
+  const learningAreas = rooms.filter(r => r.type !== "lecture").map(r => r.areaM2).filter(a => a > 0);
+  const threshold = median(learningAreas);
+  if (!threshold) return rooms;
+  const kept = rooms.filter(r => r.type !== "lecture" || r.areaM2 > threshold);
+  const dropped = rooms.length - kept.length;
+  if (dropped) console.info(`Hid ${dropped} "lecture theatre"(s) at or under ${threshold.toFixed(0)} m² — mis-tagged in MazeMap.`);
+  return kept;
+}
+
+async function loadBuildingExtras(buildingId) {
+  if (extrasByBuilding.has(buildingId)) return extrasByBuilding.get(buildingId);
+  const pois = await cached(`bld:${buildingId}`, () => fetchPoisOfBuilding(buildingId));
+  const known = new Set(allRooms.map(r => r.poiId));
+  const extras = pois
+    .filter(p => p.kind === "room" && !p.deleted && !known.has(p.poiId) && !(p.types || []).length)
+    .filter(p => p.title && !isCodeOnly(p.title, parseIdentifier(p.identifier)?.room) && isTeachingName(p.title))
+    .map(p => normalizeRoom(p, OTHER_TYPE))
+    .sort((a, b) => a.title.localeCompare(b.title));
+  extrasByBuilding.set(buildingId, extras);
+  return extras;
+}
+
+/* =========================================================================
+   UI: status + legend
+   ========================================================================= */
+function setStatus(kind, text) {
+  document.getElementById("dot").className = "dot " + kind;
+  document.getElementById("status-text").textContent = text;
+}
+function setMapNote(text) {
+  const el = document.getElementById("map-note");
+  el.textContent = text || "";
+  el.style.display = text ? "block" : "none";
+}
+function renderLegend() {
+  const legend = document.getElementById("legend");
+  legend.replaceChildren();
+  for (const t of [...WANTED_TYPES, OTHER_TYPE]) {
+    const span = document.createElement("span");
+    const pip  = document.createElement("span");
+    pip.className = "pip"; pip.style.background = t.color;
+    span.append(pip, t.name);
+    legend.appendChild(span);
+  }
+}
+
+/* =========================================================================
+   UI: sidebar
+   ========================================================================= */
+function roomItem(r) {
+  const li = document.createElement("li");
+  li.dataset.poiId = r.poiId;
+  const name = document.createElement("span");
+  name.className = "room-name"; name.textContent = r.title;
+  const floor = document.createElement("span");
+  floor.className = "room-floor";
+  floor.textContent = [r.room && r.room !== r.title ? `Room ${r.room}` : null, r.floor ? `Floor ${r.floor}` : null]
+    .filter(Boolean).join(" · ");
+  const badge = document.createElement("span");
+  badge.className = "badge"; badge.style.background = r.color; badge.textContent = r.label;
+  li.append(name, floor, badge);
+  li.addEventListener("click", () => focusRoom(r));
+  return li;
+}
+
+function renderSidebar(buildings) {
+  const list = document.getElementById("room-list");
+  list.replaceChildren();
+  if (!buildings.length) {
+    const p = document.createElement("p"); p.className = "empty"; p.textContent = "No rooms match.";
+    list.appendChild(p); return;
+  }
+  for (const bld of buildings) {
+    const details = document.createElement("details");
+    details.className = "bldg";
+    details.dataset.bldNum = bld.number;
+
+    const summary = document.createElement("summary");
+    const num = document.createElement("span"); num.className = "bldg-num"; num.textContent = bld.number;
+    const count = document.createElement("small"); count.textContent = bld.rooms.length;
+    summary.append(num, bld.name, count);
+    details.appendChild(summary);
+
+    const ul = document.createElement("ul");
+    for (const r of [...bld.rooms].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))) {
+      ul.appendChild(roomItem(r));
+    }
+    details.appendChild(ul);
+
+    // On first expand, pull the whole building and surface its other named rooms.
+    if (bld.buildingId != null) {
+      details.addEventListener("toggle", () => {
+        if (!details.open || details.dataset.extrasLoaded) return;
+        details.dataset.extrasLoaded = "1";
+        const note = document.createElement("div");
+        note.className = "extra-note"; note.textContent = "Checking for other named rooms…";
+        details.appendChild(note);
+        loadBuildingExtras(bld.buildingId).then(extras => {
+          if (!extras.length) { note.textContent = "No other teaching rooms in this building."; return; }
+          note.textContent = `${extras.length} other teaching room${extras.length === 1 ? "" : "s"} (untagged in MazeMap):`;
+          const ul2 = document.createElement("ul");
+          extras.forEach(r => ul2.appendChild(roomItem(r)));
+          details.appendChild(ul2);
+          syncMap();
+        }).catch(err => { note.textContent = "Couldn't load this building's other rooms."; console.warn(err); });
+      });
+    }
+    list.appendChild(details);
+  }
+}
+
+function highlightSidebarItem(poiId) {
+  document.querySelectorAll(".room-list li.active").forEach(el => el.classList.remove("active"));
+  const li = document.querySelector(`.room-list li[data-poi-id="${poiId}"]`);
+  if (!li) return;
+  li.closest("details").open = true;
+  li.classList.add("active");
+  li.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function applyFilter(q) {
+  q = q.trim().toLowerCase();
+  const buildings = groupByBuilding(allRooms);
+  if (!q) { renderSidebar(buildings); return; }
+  const filtered = buildings
+    .map(b => ({
+      ...b,
+      rooms: b.rooms.filter(r =>
+        r.title.toLowerCase().includes(q) ||
+        (r.room || "").toLowerCase().includes(q) ||
+        b.name.toLowerCase().includes(q) ||
+        String(b.number).toLowerCase() === q ||
+        r.label.toLowerCase().includes(q)
+      ),
+    }))
+    .filter(b => b.rooms.length);
+  renderSidebar(filtered);
+  document.querySelectorAll(".bldg").forEach(d => { d.open = true; });
+}
+
+/* =========================================================================
+   UI: map (independent of the data path — if it fails, the list still works)
+   ========================================================================= */
+let map = null, mapReady = false, activePopup = null;
+
+function initMap() {
+  if (typeof Mazemap === "undefined") { setMapNote("Map library didn't load (offline?). The room list still works."); return; }
+  try {
+    map = new Mazemap.Map({ container: "map", campuses: CAMPUS_TAG, center: CENTER, zoom: 15.5, zLevel: 1 });
+  } catch (e) {
+    setMapNote("Map couldn't start: " + (e.message || e) + ". The room list still works.");
+    return;
+  }
+  map.on("error", e => setMapNote("Map error: " + (e.error?.message || "unknown")));
+  map.on("load", () => {
+    map.addSource("rooms", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "rooms-halo", type: "circle", source: "rooms",
+      paint: { "circle-radius": 13, "circle-color": ["get", "color"], "circle-opacity": 0.15 } });
+    map.addLayer({ id: "rooms-dot", type: "circle", source: "rooms",
+      paint: { "circle-radius": 8, "circle-color": ["get", "color"], "circle-stroke-width": 1.5, "circle-stroke-color": "#fff" } });
+    // Short floor label ("L2", "G", "B1") drawn inside dots that are on another floor.
+    map.addLayer({ id: "rooms-label", type: "symbol", source: "rooms",
+      layout: {
+        "text-field": ["get", "floorShort"],
+        "text-font": ["DIN Offc Pro Bold", "Arial Unicode MS Bold"],
+        "text-size": 9,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true,
+      },
+      paint: { "text-color": "#ffffff" } });
+    map.on("zlevel", updateFloorStyle);
+    updateFloorStyle();
+    map.on("click", "rooms-dot", e => {
+      const p = e.features[0].properties;
+      const room = allRoomsById().get(Number(p.poiId));
+      if (room) focusRoom(room, { fly: false });
+    });
+    map.on("mouseenter", "rooms-dot", () => map.getCanvas().style.cursor = "pointer");
+    map.on("mouseleave", "rooms-dot", () => map.getCanvas().style.cursor = "");
+    mapReady = true;
+    syncMap();
+  });
+}
+
+function allRoomsById() {
+  const m = new Map(allRooms.map(r => [r.poiId, r]));
+  for (const extras of extrasByBuilding.values()) extras.forEach(r => m.set(r.poiId, r));
+  return m;
+}
+
+function syncMap() {
+  if (!mapReady) return;
+  const features = [...allRoomsById().values()]
+    .filter(r => r.lngLat)
+    .map(r => ({ type: "Feature", geometry: { type: "Point", coordinates: r.lngLat },
+                 properties: { poiId: r.poiId, color: r.color, z: r.z, floorShort: floorShort(r.floor) } }));
+  map.getSource("rooms").setData({ type: "FeatureCollection", features });
+}
+
+// Rooms on the floor currently shown are solid; rooms on other floors are faint
+// and carry their floor label so you can tell where they are.
+function updateFloorStyle() {
+  if (!mapReady) return;
+  const z = typeof map.getZLevel === "function" ? map.getZLevel() : 1;
+  const onFloor = ["==", ["get", "z"], z];
+  map.setPaintProperty("rooms-dot",  "circle-opacity",        ["case", onFloor, 1,    0.5]);
+  map.setPaintProperty("rooms-dot",  "circle-stroke-opacity", ["case", onFloor, 1,    0.5]);
+  map.setPaintProperty("rooms-halo", "circle-opacity",        ["case", onFloor, 0.15, 0]);
+  map.setPaintProperty("rooms-label", "text-opacity",         ["case", onFloor, 0,    0.9]);
+}
+
+// "L10" → "10", "L2" → "L2", "G" → "G", "B1" → "B1", "Mezz" → "ME"
+function floorShort(floor) {
+  const f = String(floor || "").replace(/\s+/g, "").toUpperCase();
+  if (!f) return "";
+  if (f.length <= 2) return f;
+  const m = f.match(/^L(\d{2,})$/);
+  return m ? m[1].slice(0, 2) : f.slice(0, 2);
+}
+
+function focusRoom(room, { fly = true } = {}) {
+  highlightSidebarItem(room.poiId);
+  if (!mapReady || !room.lngLat) return;
+  map.setZLevel(room.z);
+  if (fly) map.flyTo({ center: room.lngLat, zoom: 18.5, duration: 900 });
+  if (activePopup) activePopup.remove();
+  const box = document.createElement("div");
+  box.style.cssText = "font:13px/1.4 system-ui,sans-serif;padding:2px 0";
+  const b = document.createElement("b"); b.style.fontSize = "14px"; b.textContent = room.title;
+  const sub = document.createElement("span"); sub.style.color = "#666";
+  sub.textContent = [room.label, room.floor ? "Floor " + room.floor : null, room.buildingName].filter(Boolean).join(" · ");
+  box.append(b, document.createElement("br"), sub);
+  activePopup = new Mazemap.Popup({ closeButton: true, maxWidth: "260px" })
+    .setLngLat(room.lngLat).setDOMContent(box).addTo(map);
+}
+
+/* =========================================================================
+   Boot
+   ========================================================================= */
+async function main() {
+  renderLegend();
+  initMap();                        // never awaited — the list doesn't depend on it
+  document.getElementById("filter").addEventListener("input", e => applyFilter(e.target.value));
+  document.getElementById("refresh").addEventListener("click", () => { cacheClear(); location.reload(); });
+
+  try {
+    setStatus("pulse", "Loading rooms…");
+    allRooms = await loadLearningSpaces(msg => setStatus("pulse", msg));
+    renderSidebar(groupByBuilding(allRooms));
+    syncMap();
+    setStatus("ok", `${allRooms.length} rooms · ${groupByBuilding(allRooms).length} buildings`);
+  } catch (err) {
+    console.error(err);
+    setStatus("bad", "Fetch failed: " + err.message);
+  }
+}
+
+if (typeof window !== "undefined" && !window.__ROOMFINDER_NO_BOOT) main();
+</script>
+</body>
+</html>
